@@ -187,12 +187,11 @@ class sisters(object):
         self.geneset = list(set(self.geneset))
 
     def add_dropped(self, sister):
-        """Add a sister to the `dropped` list."""
-        if sister not in list:
-            self.dropped.append(sister)
-
+        """Add a sister (or a list of sisters) to the `dropped` list."""
+        if isinstance(sister, list):
+            self.dropped = self.dropped + sister
         else:
-            self.dropped = self.dropped+sister
+            self.dropped.append(sister)
 
     def calc_similarity(self, method):
         """
@@ -313,19 +312,9 @@ class ontology():
 
                 if daughter not in self.nodes:
                     continue
-                # if 'WBbt:0002367' == daughter:
-                #     print('hi')
-                if len(self.nodes[daughter].genes) < self.threshold:
-
-                    # add sister
-                    self.family[n.name].add_sister(self.nodes[daughter])
-                    # place it in sister.dropped
-                    self.family[n.name].add_dropped(self.nodes[daughter])
-                    # but also in self.dropped
-                    self.dropped[n.name] = n
-
-                else:
-                    self.family[n.name].add_sister(self.nodes[daughter])
+                # daughters below the annotation cutoff are handled by
+                # find_node_annotations(); here we only record the family.
+                self.family[n.name].add_sister(self.nodes[daughter])
 
     def calculate_similarities(self):
         """Calculate the family-wise similarity."""
@@ -342,16 +331,32 @@ class ontology():
                     self.dropped[killed.name] = killed
 
     def ceiling(self):
-        """If a node has all its complement of daughters, kill it."""
+        """
+        Drop a parent if all of its daughters passed filtering.
+
+        A daughter passes if it survived both the annotation cutoff
+        (find_node_annotations) and the similarity filter (kill). If every
+        daughter passed, the parent is redundant with its daughters and is
+        dropped; if any daughter failed, the parent is kept so its genes stay
+        represented. Daughter status is taken from before this step, so the
+        result does not depend on iteration order and a daughter removed by
+        the ceiling itself still counts as having passed.
+        """
+        failed = set(self.dropped)  # cutoff + similarity failures only
+        to_drop = []
         for parent in self.family:
             if parent not in self.nodes:
                 continue
 
-            if len(self.family[parent].sisters) == 0:
+            sisters = self.family[parent].sisters
+            if len(sisters) == 0:
                 continue
 
-            if len(self.family[parent].dropped) == 0:
-                self.dropped[self.nodes[parent].name] = self.nodes[parent]
+            if all(d.name not in failed for d in sisters):
+                to_drop.append(parent)
+
+        for parent in to_drop:
+            self.dropped[self.nodes[parent].name] = self.nodes[parent]
 
     def find_good(self):
         """Fetch the surviving nodes."""
@@ -392,10 +397,10 @@ def build_dictionary(wbbts, tissue_array, genes):
     df = pd.DataFrame(mat, columns=cols)
     df.insert(0, 'wbid', genes)
 
-    # drop the root term, for some reason it causes problems with hgt
-    if 'C. elegans Cell and Anatomy WBbt:0000100' in df.columns:
-        df.drop('C. elegans Cell and Anatomy WBbt:0000100', axis=1,
-                inplace=True)
+    # drop the root term, for some reason it causes problems with hgt.
+    # Match on the ID: the label has changed over releases.
+    root = [c for c in df.columns if c.endswith('WBbt:0000100')]
+    df.drop(root, axis=1, inplace=True)
     return df
 
 # ==============================================================================
