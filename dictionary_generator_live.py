@@ -61,7 +61,7 @@ class node():
 
     QUERIES FOR RELATIONS AND GENES ARE LAMBDA FUNCTIONS
     query_relation(x) -- gets families of tissue x
-    query_genes(x) -- gets genes assoc with x
+    query_genes(x, start) -- gets genes assoc with x, one page from row start
     query_readable
     """
 
@@ -129,14 +129,24 @@ class node():
         """
         For a given wbbt, find the genes associated with it.
 
-        query_genes(x) -- lambda function!
+        query_genes(x, start) -- function returning the query for the page
+        of genes beginning at row `start`. Pages are fetched until Solr's
+        numFound is reached, so terms with more genes than one page holds
+        are not truncated.
         """
-        rsp_genes = solr_query(solr_url, query_genes(self.name))
-        # extract the array with all the right information
-        array_of_genes = rsp_genes.open_query()['response']['docs']
-        # go through the array, turning each line into a dictionary
-        for entry in array_of_genes:
-            self.genes.append(entry['id'][3:])  # remove WB: from the string
+        start = 0
+        while True:
+            rsp_genes = solr_query(solr_url, query_genes(self.name, start))
+            response = rsp_genes.open_query()['response']
+            # extract the array with all the right information
+            array_of_genes = response['docs']
+            # go through the array, turning each line into a dictionary
+            for entry in array_of_genes:
+                self.genes.append(entry['id'][3:])  # remove WB: from string
+
+            start += len(array_of_genes)
+            if not array_of_genes or start >= response['numFound']:
+                break
 
         self.genes = list(set(self.genes))
 
@@ -502,17 +512,20 @@ if __name__ == '__main__':
             "%22{0}%22&fq=document_category:%22ontology_class%22"
         return s.format(x)
 
-    def query_genes(x):
+    def query_genes(x, start=0):
         """
         find the genes associated with every node.
 
-        given a wbbt ID `x`, open URL that contains genes assoc. with it.
+        given a wbbt ID `x`, open URL that contains genes assoc. with it,
+        one page of 10000 rows beginning at row `start`. Results are sorted
+        by id so that paging is stable.
         """
         s = "select?qt=standard&indent=on&wt=json&version=2.2&" +\
-            "fl=id&start=0&rows=10000&q=document_category:bioentity" +\
+            "fl=id&start={1}&rows=10000&sort=id%20asc&" +\
+            "q=document_category:bioentity" +\
             "&fq=source:%22WB%22&fq=taxon:%22NCBITaxon:6239%22&fq=-qualifier:%22not%22&" +\
             "fq=regulates_closure:%22{0}%22"
-        return s.format(x)
+        return s.format(x, start)
 
     # query for readable names
     query_readable = "select?qt=standard&fl=id,annotation_class_label" +\
