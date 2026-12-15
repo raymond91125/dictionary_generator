@@ -376,6 +376,16 @@ class ontology():
                 print('Returned term {0} to dictionary'.format(o))
 
 
+# root terms of each ontology, always removed from the dictionaries
+ROOT_IDS = {
+    'WBbt:0000100',         # C. elegans anatomical entity
+    'WBPhenotype:0000886',  # nematode phenotype
+    'GO:0003674',           # molecular_function
+    'GO:0008150',           # biological_process
+    'GO:0005575',           # cellular_component
+}
+
+
 def build_dictionary(wbbts, tissue_array, genes):
     """Build the dictionary from a list of terms and wbbts."""
     # given a list of tissues, find the genes associated with each tissue and
@@ -397,10 +407,12 @@ def build_dictionary(wbbts, tissue_array, genes):
     df = pd.DataFrame(mat, columns=cols)
     df.insert(0, 'wbid', genes)
 
-    # drop the root term, for some reason it causes problems with hgt.
-    # Match on the ID: the label has changed over releases.
-    root = [c for c in df.columns if c.endswith('WBbt:0000100')]
-    df.drop(root, axis=1, inplace=True)
+    # drop the ontology root terms. Every gene in an ontology is annotated to
+    # its root, so a root says nothing about a gene set; but TEA's test counts
+    # annotations, so a root can still come out "enriched" for gene lists with
+    # few other annotations. Match on the ID: labels change between releases.
+    roots = [c for c in df.columns if c.split()[-1] in ROOT_IDS]
+    df.drop(roots, axis=1, inplace=True)
     return df
 
 # ==============================================================================
